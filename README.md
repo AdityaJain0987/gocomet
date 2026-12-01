@@ -16,42 +16,6 @@ RFQ system for freight where suppliers compete in a **British auction**: bids ne
 
 React 19 + Vite · Node.js + Express 5 · PostgreSQL · Render
 
-## Run locally
-
-Needs Node.js 22.12+. PostgreSQL is optional: `db:local` starts one for you.
-
-```bash
-npm run setup                          # install backend and frontend
-cp backend/.env.example backend/.env
-npm run db:local --prefix backend      # separate terminal: local PostgreSQL
-npm run seed                           # migrations + sample data
-npm run build && npm start             # http://localhost:4000
-```
-
-Dev mode with hot reload: `npm run dev:api` and `npm run dev:web` (http://localhost:5173).
-
-## Environment variables
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `DATABASE_URL` | required | PostgreSQL connection string |
-| `DATABASE_SSL` | auto | `true` / `false`; auto uses SSL for hosted databases |
-| `PORT` | `4000` | Server port |
-| `CLOSE_CHECK_INTERVAL_MS` | `2000` | How often ended auctions are recorded |
-
-## Useful commands
-
-```bash
-npm test                               # 27 backend tests on a throwaway PostgreSQL
-npm run seed:reset                     # wipe data and reload sample data
-npm run migrate --prefix backend       # run migrations only
-```
-
-## Deploy (Render)
-
-`render.yaml` creates the PostgreSQL database and web service. In Render: **New + → Blueprint** → this repo → branch `postgres` → **Apply**.
-The demo reloads fresh sample data on every start, so live auctions are always running.
-
 ## How extensions work
 
 Each bid runs in one transaction that locks the auction row (`SELECT ... FOR UPDATE`). If the bid is valid, lands in the last X minutes and meets the trigger, the close moves to `min(close + Y, forced close)` and the extension is logged with its reason.
