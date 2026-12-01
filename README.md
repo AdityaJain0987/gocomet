@@ -16,10 +16,6 @@ RFQ system for freight where suppliers compete in a **British auction**: bids ne
 
 React 19 + Vite · Node.js + Express 5 · PostgreSQL · Render
 
-## How extensions work
-
-Each bid runs in one transaction that locks the auction row (`SELECT ... FOR UPDATE`). If the bid is valid, lands in the last X minutes and meets the trigger, the close moves to `min(close + Y, forced close)` and the extension is logged with its reason.
-
 ## Branches
 
 `postgres`: current version (PostgreSQL, redesigned UI) · `main`: first version (SQLite)
