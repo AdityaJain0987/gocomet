@@ -25,7 +25,7 @@ export const suppliers = [
 export function buildScenarios(now) {
   const roundedNow = Math.floor(now / MIN) * MIN;
 
-  return [
+  const scenarios = [
     {
       // Closed 6 days ago. Two rank-change extensions, then a late bid that did not change ranks.
       anchor: roundedNow - 6 * DAY,
@@ -182,7 +182,7 @@ export function buildScenarios(now) {
       ],
     },
     {
-      // Live now, closes in about 2 hours. No extensions yet.
+      // Live now, closes in about 3 days (see liveLonger below). No extensions yet.
       anchor: roundedNow + 120 * MIN,
       rfq: {
         referenceId: 'RFQ-2026-1002',
@@ -205,7 +205,7 @@ export function buildScenarios(now) {
       ],
     },
     {
-      // Live now, closes in about 4 hours. Any bid in the last 10 minutes extends it.
+      // Live now, closes in about 14 days (see liveLonger below). Any bid in the last 10 minutes extends it.
       anchor: roundedNow + 240 * MIN,
       rfq: {
         referenceId: 'RFQ-2026-1003',
@@ -240,4 +240,19 @@ export function buildScenarios(now) {
       bids: [],
     },
   ];
+
+  // Keep the demo alive for a long time: these auctions close days later than the
+  // anchor above, while their past bids stay at the same real times.
+  liveLonger(scenarios, 'RFQ-2026-1002', 3 * DAY);
+  liveLonger(scenarios, 'RFQ-2026-1003', 14 * DAY);
+  return scenarios;
+}
+
+// Moves a scenario's close (and forced close) later by `ms` without moving its start or bids.
+function liveLonger(scenarios, referenceId, ms) {
+  const scenario = scenarios.find((sc) => sc.rfq.referenceId === referenceId);
+  const minutes = ms / MIN;
+  scenario.anchor += ms;
+  scenario.rfq.startMin -= minutes;
+  scenario.bids = scenario.bids.map(([minute, ...rest]) => [minute - minutes, ...rest]);
 }

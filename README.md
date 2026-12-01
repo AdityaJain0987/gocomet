@@ -91,8 +91,8 @@ The data in `backend/seed/sampleData.js` is made up (real company and city names
 | RFQ | Shows |
 |---|---|
 | RFQ-2026-1001 | Live, closes in about 20 min, already extended once by an L1 change |
-| RFQ-2026-1002 | Live for about 2 h, "any rank change" trigger |
-| RFQ-2026-1003 | Live for about 4 h, "any new bid" trigger |
+| RFQ-2026-1002 | Live for about 3 days, "any rank change" trigger |
+| RFQ-2026-1003 | Live for about 14 days, "any new bid" trigger |
 | RFQ-2026-1004 | Upcoming, starts tomorrow |
 | RFQ-2026-1005 | Force closed: 3 extensions, the last one capped, then a bid that could not extend |
 | RFQ-2026-1006 | Closed after one L1-change extension |
@@ -119,8 +119,10 @@ npm test
 
 1. In Render: **New + → Blueprint**.
 2. Pick the repo and the **`postgres`** branch, then **Apply**.
-3. Wait for the build. The start command runs migrations, loads the demo data once, and starts the server.
+3. Wait for the build. The start command runs migrations, reloads fresh demo data, and starts the server.
 4. Check `https://<your-service>.onrender.com/api/health`.
+
+The Blueprint runs in **demo mode**: `npm run seed:reset` on every start, so after the free instance wakes up the live auctions are always running again (anything created on the live site is cleared at the next restart). For data that persists, change the start command to `npm run seed && npm start`.
 
 No secrets are in the repo. `DATABASE_URL` comes from the Render database. Notes: free web services sleep after about 15 minutes idle, and Render's free PostgreSQL expires after a limited time (see Render's current free plan terms).
 

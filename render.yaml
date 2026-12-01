@@ -14,8 +14,10 @@ services:
     plan: free
     branch: postgres
     buildCommand: npm install --omit=dev --prefix backend && npm install --include=dev --prefix frontend && npm run build
-    # Migrations run on start. The seed only loads demo data into an empty database.
-    startCommand: npm run seed && npm start
+    # Demo mode: every start runs migrations and reloads fresh sample data, so the live
+    # auctions are always running when someone opens the site (the free plan sleeps when
+    # idle and restarts on the next visit). Use "npm run seed && npm start" to keep data.
+    startCommand: npm run seed:reset && npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
