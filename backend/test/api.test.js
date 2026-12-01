@@ -94,6 +94,10 @@ test('full flow over HTTP: suppliers, RFQ, bids, extension, close', async () => 
   const dashboard = await call('GET', '/dashboard');
   assert.equal(dashboard.status, 200);
   assert.equal(dashboard.body.results.british.rfqCount, 1);
+  assert.equal(dashboard.body.bidsByHour.length, 24);
+  assert.equal(dashboard.body.bidsByHour.reduce((sum, h) => sum + h.count, 0), 3, 'all 3 bids fall in the last 24 h');
+  assert.equal(dashboard.body.statusCounts.CLOSED, 1);
+  assert.equal(dashboard.body.counts.participationPercent, 67, '2 of 3 invited suppliers bid');
 });
 
 test('health check reaches the database', async () => {

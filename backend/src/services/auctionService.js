@@ -465,13 +465,17 @@ export function createAuctionService(pool, { clock = () => Date.now() } = {}) {
 
   // ---------- Dashboard ----------
 
-  async function getDashboard() {
+  // tzOffsetMinutes (from the browser) lines hour buckets up with local clock hours.
+  async function getDashboard({ tzOffsetMinutes = 0 } = {}) {
     const all = await listRfqs({ type: 'all' });
     const now = clock();
     const british = all.filter((r) => r.isBritishAuction);
     const live = british.filter((r) => r.status === 'ACTIVE');
 
-    const [bids24h, ext24h, activityRows, openingRows] = await Promise.all([
+    const HOUR = 60 * MINUTE;
+    const offset = tzOffsetMinutes * MINUTE;
+    const hourStart = Math.floor((now - offset) / HOUR) * HOUR + offset;
+    const [bids24h, ext24h, activityRows, openingRows, hourRows, participation] = await Promise.all([
       one(pool, 'SELECT COUNT(*) AS n FROM bids WHERE submitted_at > $1', [now - DAY]),
       one(pool, 'SELECT COUNT(*) AS n FROM auction_extensions WHERE created_at > $1', [now - DAY]),
       many(pool, `
@@ -483,7 +487,24 @@ export function createAuctionService(pool, { clock = () => Date.now() } = {}) {
           SELECT DISTINCT ON (rfq_id, supplier_id) rfq_id, total_amount
           FROM bids ORDER BY rfq_id, supplier_id, submitted_at, id
         ) first_bids GROUP BY rfq_id`),
+      // Bids per hour for the last 24 hours (bucket 0 is the oldest).
+      many(pool, `
+        SELECT FLOOR((submitted_at - $1) / $2)::int AS bucket, COUNT(*) AS n
+        FROM bids WHERE submitted_at >= $1 GROUP BY bucket`, [hourStart - 23 * HOUR, HOUR]),
+      // How many invited suppliers actually placed a bid, across British auctions that have started.
+      one(pool, `
+        SELECT COUNT(*) AS invited,
+               COUNT(*) FILTER (WHERE EXISTS (
+                 SELECT 1 FROM bids b WHERE b.rfq_id = rs.rfq_id AND b.supplier_id = rs.supplier_id)) AS bidding
+        FROM rfq_suppliers rs JOIN rfqs r ON r.id = rs.rfq_id
+        WHERE r.is_british_auction AND r.bid_start_at <= $1`, [now]),
     ]);
+
+    const bidsByHour = Array.from({ length: 24 }, (_, i) => ({ hourStart: hourStart - (23 - i) * HOUR, count: 0 }));
+    for (const row of hourRows) if (row.bucket >= 0 && row.bucket < 24) bidsByHour[row.bucket].count = row.n;
+
+    const statusCounts = { ACTIVE: 0, UPCOMING: 0, CLOSED: 0, FORCE_CLOSED: 0 };
+    for (const r of british) statusCounts[r.status]++;
 
     return {
       counts: {
@@ -492,7 +513,11 @@ export function createAuctionService(pool, { clock = () => Date.now() } = {}) {
         closingSoon: live.filter((r) => r.currentCloseAt - now <= 15 * MINUTE).length,
         bidsLast24h: bids24h.n,
         extensionsLast24h: ext24h.n,
+        totalRfqs: british.length,
+        participationPercent: participation.invited ? Math.round((participation.bidding / participation.invited) * 100) : null,
       },
+      statusCounts,
+      bidsByHour,
       liveAuctions: live,
       recentActivity: activityRows.map(mapActivity),
       results: buildResults(all, new Map(openingRows.map((r) => [r.rfq_id, r.avg_open]))),

@@ -1,10 +1,11 @@
 # Database Schema
 
 The schema lives in [backend/src/db/migrations/001_init.sql](../backend/src/db/migrations/001_init.sql).
-It is applied automatically when the server or seed script starts, or by hand with `npm run migrate`.
+It is written for PostgreSQL and applied automatically when the server or seed script starts, or by hand with `npm run migrate`.
 
 Two conventions are used everywhere:
-- **Times** are `INTEGER` milliseconds since the Unix epoch (UTC). They are easy to compare and have no time zone problems. Date-only values (pickup date, quote validity) are `TEXT` in `YYYY-MM-DD`.
+- **Times** are `BIGINT` milliseconds since the Unix epoch (UTC). The app owns the clock, which keeps time rules in one place and makes them easy to test with a fake clock. Date-only values (pickup date, quote validity) are `DATE`.
+- **IDs** are `INTEGER GENERATED ALWAYS AS IDENTITY`. Flags are `BOOLEAN`.
 - **Money** is `INTEGER` cents. `1250.50` is stored as `125050`. This avoids floating point rounding errors when adding charges.
 
 ## ER diagram
@@ -26,7 +27,7 @@ erDiagram
         TEXT name
         TEXT code UK
         TEXT contact_email
-        INTEGER created_at
+        BIGINT created_at
     }
     rfqs {
         INTEGER id PK
@@ -36,24 +37,24 @@ erDiagram
         TEXT destination
         TEXT cargo_details
         TEXT currency
-        TEXT pickup_date
-        INTEGER is_british_auction
-        INTEGER bid_start_at
-        INTEGER bid_close_at
-        INTEGER current_close_at
-        INTEGER forced_close_at
+        DATE pickup_date
+        BOOLEAN is_british_auction
+        BIGINT bid_start_at
+        BIGINT bid_close_at
+        BIGINT current_close_at
+        BIGINT forced_close_at
         INTEGER trigger_window_minutes
         INTEGER extension_minutes
         TEXT trigger_type
         INTEGER extension_count
         TEXT final_status
-        INTEGER closed_at
-        INTEGER created_at
+        BIGINT closed_at
+        BIGINT created_at
     }
     rfq_suppliers {
         INTEGER rfq_id PK, FK
         INTEGER supplier_id PK, FK
-        INTEGER invited_at
+        BIGINT invited_at
     }
     bids {
         INTEGER id PK
@@ -65,22 +66,22 @@ erDiagram
         INTEGER destination_charges
         INTEGER total_amount
         INTEGER transit_days
-        TEXT quote_valid_until
+        DATE quote_valid_until
         TEXT notes
         TEXT client_bid_id
         INTEGER rank_after_bid
-        INTEGER submitted_at
+        BIGINT submitted_at
     }
     auction_extensions {
         INTEGER id PK
         INTEGER rfq_id FK
         INTEGER bid_id FK, UK
         TEXT trigger_type
-        INTEGER previous_close_at
-        INTEGER new_close_at
-        INTEGER capped_at_forced
+        BIGINT previous_close_at
+        BIGINT new_close_at
+        BOOLEAN capped_at_forced
         TEXT reason
-        INTEGER created_at
+        BIGINT created_at
     }
     activity_log {
         INTEGER id PK
@@ -90,7 +91,7 @@ erDiagram
         INTEGER supplier_id FK
         INTEGER extension_id FK
         TEXT message
-        INTEGER created_at
+        BIGINT created_at
     }
 ```
 
@@ -124,7 +125,7 @@ Checks:
 - British auction: `forced_close_at > bid_close_at`, X and Y between 1 and 240, trigger set
 - Standard RFQ: `forced_close_at = bid_close_at`, X, Y and trigger are `NULL`
 
-Indexes: `current_close_at` (list sorting), `(final_status, current_close_at)` (close checker).
+Indexes: `current_close_at` (list sorting) and a partial index on `current_close_at WHERE final_status IS NULL` (close checker).
 
 ### rfq_suppliers
 Which suppliers are invited to which RFQ. Primary key `(rfq_id, supplier_id)`.
@@ -168,17 +169,22 @@ Names of the migration files already applied.
 Current ranking of an RFQ (latest bid per supplier):
 
 ```sql
-SELECT b.*, s.name
+SELECT DISTINCT ON (b.supplier_id) b.*, s.name,
+       COUNT(*) OVER (PARTITION BY b.supplier_id) AS bid_count
 FROM bids b JOIN suppliers s ON s.id = b.supplier_id
-WHERE b.rfq_id = :rfqId
-  AND b.id = (SELECT x.id FROM bids x
-              WHERE x.rfq_id = b.rfq_id AND x.supplier_id = b.supplier_id
-              ORDER BY x.submitted_at DESC, x.id DESC LIMIT 1)
+WHERE b.rfq_id = $1
+ORDER BY b.supplier_id, b.submitted_at DESC, b.id DESC
 -- then sorted in code: total_amount, then submitted_at, then id
+```
+
+Lock an auction before changing it (used for every bid):
+
+```sql
+SELECT * FROM rfqs WHERE id = $1 FOR UPDATE;
 ```
 
 Current lowest bid (each supplier's bids only go down, so the overall minimum is the L1 price):
 
 ```sql
-SELECT MIN(total_amount) FROM bids WHERE rfq_id = :rfqId;
+SELECT MIN(total_amount) FROM bids WHERE rfq_id = $1;
 ```

@@ -37,7 +37,7 @@ async function request(method, path, body) {
 }
 
 export const api = {
-  dashboard: () => request('GET', '/dashboard'),
+  dashboard: () => request('GET', `/dashboard?tz=${new Date().getTimezoneOffset()}`),
   suppliers: () => request('GET', '/suppliers'),
   createSupplier: (body) => request('POST', '/suppliers', body),
   rfqs: (params = {}) => {

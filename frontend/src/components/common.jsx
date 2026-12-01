@@ -1,7 +1,27 @@
 import { STATUS_LABELS, countdown } from '../lib/format.js';
+import Icon from './Icon.jsx';
 
 export function StatusBadge({ status }) {
-  return <span className={`badge badge-${status.toLowerCase()}`}>{STATUS_LABELS[status] ?? status}</span>;
+  return (
+    <span className={`badge badge-${status.toLowerCase()}`}>
+      <span className="badge-dot" aria-hidden="true" />
+      {STATUS_LABELS[status] ?? status}
+    </span>
+  );
+}
+
+export function PageHeader({ eyebrow, title, subtitle, actions, children }) {
+  return (
+    <header className="page-head">
+      <div className="page-head-text">
+        {eyebrow && <span className="eyebrow">{eyebrow}</span>}
+        <h1>{title}</h1>
+        {subtitle && <p className="page-sub">{subtitle}</p>}
+        {children}
+      </div>
+      {actions && <div className="page-actions">{actions}</div>}
+    </header>
+  );
 }
 
 export function Loading({ text = 'Loading…' }) {
@@ -13,15 +33,18 @@ export function Loading({ text = 'Loading…' }) {
   );
 }
 
+export function Skeleton({ className = '' }) {
+  return <div className={`skeleton ${className}`} aria-hidden="true" />;
+}
+
 export function ErrorBox({ error, onRetry }) {
   if (!error) return null;
   return (
     <div className="alert alert-error" role="alert">
-      <span>{error.message}</span>
+      <Icon name="alert" size={16} />
+      <span className="alert-text">{error.message}</span>
       {onRetry && (
-        <button type="button" className="btn btn-small" onClick={onRetry}>
-          Try again
-        </button>
+        <button type="button" className="btn btn-small" onClick={onRetry}>Try again</button>
       )}
     </div>
   );
@@ -30,6 +53,7 @@ export function ErrorBox({ error, onRetry }) {
 export function EmptyState({ title, children }) {
   return (
     <div className="empty">
+      <span className="empty-icon" aria-hidden="true"><Icon name="search" size={18} /></span>
       <p className="empty-title">{title}</p>
       {children && <div className="empty-body">{children}</div>}
     </div>

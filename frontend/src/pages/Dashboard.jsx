@@ -1,158 +1,199 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { usePolling, useServerNow } from '../lib/hooks.js';
-import { money, smartTime, timeAgo } from '../lib/format.js';
-import { CountdownText, EmptyState, ErrorBox, Loading } from '../components/common.jsx';
-import { EVENT_LABELS } from '../components/ActivityLog.jsx';
+import { countdown, money, smartTime, timeAgo } from '../lib/format.js';
+import { EmptyState, ErrorBox, PageHeader, Skeleton } from '../components/common.jsx';
+import { EVENT_ICONS, EVENT_LABELS } from '../components/ActivityLog.jsx';
+import { ActivityBars, HBars, Sparkline, StatusDonut } from '../components/charts.jsx';
+import Icon from '../components/Icon.jsx';
+
+const STATUS_SEGMENTS = [
+  { key: 'ACTIVE', label: 'Active', color: 'var(--status-good)' },
+  { key: 'UPCOMING', label: 'Upcoming', color: 'var(--series-1)' },
+  { key: 'CLOSED', label: 'Closed', color: 'var(--status-neutral)' },
+  { key: 'FORCE_CLOSED', label: 'Force closed', color: 'var(--status-warning)' },
+];
 
 export default function Dashboard() {
   const { data, error, loading, reload } = usePolling(() => api.dashboard(), 5000);
   const now = useServerNow();
   const navigate = useNavigate();
 
-  if (loading && !data) return <Loading />;
+  if (loading && !data) return <DashboardSkeleton />;
   if (!data) return <ErrorBox error={error} onRetry={reload} />;
 
-  const { counts, liveAuctions, recentActivity, results } = data;
+  const { counts, liveAuctions, recentActivity, results, statusCounts, bidsByHour } = data;
+  const closingSoon = liveAuctions.slice(0, 5);
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Dashboard</h1>
-          <p className="muted">Live British auctions and recent bidding activity.</p>
-        </div>
-        <Link to="/auctions/new" className="btn btn-primary">New RFQ</Link>
-      </div>
+      <PageHeader
+        eyebrow="Overview"
+        title="Procurement control room"
+        subtitle="Live British auctions, bidding activity and results."
+        actions={<Link to="/auctions/new" className="btn btn-primary"><Icon name="plus" size={16} />New RFQ</Link>}
+      />
       <ErrorBox error={error} onRetry={reload} />
 
-      <div className="stat-strip">
-        <Stat label="Live auctions" value={counts.active} to="/auctions?status=ACTIVE" />
-        <Stat label="Closing in 15 min" value={counts.closingSoon} warn={counts.closingSoon > 0} to="/auctions?status=ACTIVE" />
-        <Stat label="Upcoming" value={counts.upcoming} to="/auctions?status=UPCOMING" />
-        <Stat label="Bids in last 24 h" value={counts.bidsLast24h} />
-        <Stat label="Extensions in last 24 h" value={counts.extensionsLast24h} />
-      </div>
+      <section className="kpis" aria-label="Key numbers">
+        <Kpi label="Live auctions" value={counts.active} hint={`${counts.upcoming} upcoming`} to="/auctions?status=ACTIVE" accent />
+        <Kpi label="Closing in 15 min" value={counts.closingSoon} hint="needs attention" warn={counts.closingSoon > 0} to="/auctions?status=ACTIVE" />
+        <Kpi label="Total RFQs" value={counts.totalRfqs} hint="British auctions" to="/auctions" />
+        <Kpi label="Supplier participation" value={counts.participationPercent == null ? '—' : `${counts.participationPercent}%`} hint="invited suppliers who bid" />
+        <Kpi label="Bids · 24 h" value={counts.bidsLast24h} hint={`${counts.extensionsLast24h} extensions`} spark={bidsByHour.map((h) => h.count)} />
+      </section>
 
-      <div className="grid-main">
-        <div className="col-main">
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Live auctions</h2>
-            <Link to="/auctions">View all auctions</Link>
-          </div>
-          {liveAuctions.length === 0 ? (
-            <EmptyState title="No auctions are live right now">
-              <Link to="/auctions/new">Create a new RFQ</Link>
-            </EmptyState>
-          ) : (
-            <div className="table-wrap">
-              <table className="table table-click">
-                <thead>
-                  <tr>
-                    <th>RFQ</th>
-                    <th className="num">Lowest bid</th>
-                    <th>Closes in</th>
-                    <th className="num">Bids</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {liveAuctions.map((r) => (
-                    <tr key={r.id} onClick={() => navigate(`/auctions/${r.id}`)}>
-                      <td>
-                        <Link to={`/auctions/${r.id}`} className="strong" onClick={(e) => e.stopPropagation()}>{r.referenceId}</Link>
-                        <div className="sub">{r.origin} → {r.destination}</div>
-                      </td>
-                      <td className="num">
-                        <span className="strong">{money(r.lowestBid, r.currency)}</span>
-                        <div className="sub">{r.l1Supplier ?? 'No bids yet'}</div>
-                      </td>
-                      <td>
-                        <CountdownText target={r.currentCloseAt} now={now} status="ACTIVE" />
-                        <div className="sub">
-                          {r.extensionCount > 0 ? `extended ${r.extensionCount}×` : 'not extended'}
-                        </div>
-                      </td>
-                      <td className="num">{r.bidCount}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      <div className="dash-grid">
+        <section className="panel dash-activity">
+          <header className="panel-head">
+            <div>
+              <h2>Bidding activity</h2>
+              <p className="panel-sub">Bids per hour, last 24 hours</p>
             </div>
+          </header>
+          <ActivityBars data={bidsByHour} />
+        </section>
+
+        <section className="panel dash-status">
+          <header className="panel-head">
+            <div>
+              <h2>Auction status</h2>
+              <p className="panel-sub">Click a status to see those auctions</p>
+            </div>
+          </header>
+          <StatusDonut
+            segments={STATUS_SEGMENTS.map((s) => ({ ...s, value: statusCounts[s.key] }))}
+            onSelect={(status) => navigate(`/auctions?status=${status}`)}
+          />
+        </section>
+
+        <section className="panel dash-live">
+          <header className="panel-head">
+            <div>
+              <h2>Closing soonest</h2>
+              <p className="panel-sub">Live auctions ordered by close time</p>
+            </div>
+            <Link to="/auctions?status=ACTIVE" className="link-more">All live <Icon name="chevronRight" size={14} /></Link>
+          </header>
+          {closingSoon.length === 0 ? (
+            <EmptyState title="No auctions are live right now"><Link to="/auctions/new">Create a new RFQ</Link></EmptyState>
+          ) : (
+            <ul className="live-list">
+              {closingSoon.map((r) => {
+                const left = r.currentCloseAt - now;
+                const total = r.currentCloseAt - r.bidStartAt;
+                const progress = Math.min(100, Math.max(0, ((now - r.bidStartAt) / total) * 100));
+                const inWindow = left <= r.triggerWindowMinutes * 60000;
+                return (
+                  <li key={r.id}>
+                    <Link to={`/auctions/${r.id}`} className={`live-item ${inWindow ? 'in-window' : ''}`}>
+                      <div className="live-top">
+                        <span className="live-ref">{r.referenceId}</span>
+                        <span className={`live-cd ${inWindow ? 'text-warn' : ''}`}>{countdown(left)}</span>
+                      </div>
+                      <div className="live-route">{r.origin} <Icon name="arrowRight" size={12} /> {r.destination}</div>
+                      <div className="live-progress"><span style={{ width: `${progress}%` }} /></div>
+                      <div className="live-bottom">
+                        <span><strong>{money(r.lowestBid, r.currency)}</strong> {r.l1Supplier ? `· ${r.l1Supplier}` : '· no bids yet'}</span>
+                        <span className="muted">{r.bidCount} bids{r.extensionCount ? ` · ${r.extensionCount} ext` : ''}</span>
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </section>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Results from finished RFQs</h2>
-          </div>
-          <p className="muted small panel-note">
-            Price drop is how far the final L1 price ended below the average of each supplier's first quote.
-          </p>
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Group</th>
-                  <th className="num">Finished RFQs</th>
-                  <th className="num">Avg bids per RFQ</th>
-                  <th className="num">Avg price drop</th>
-                </tr>
-              </thead>
-              <tbody>
-                <ResultRow label="British auctions" row={results.british} />
-                <ResultRow label="Standard RFQs (no auction)" row={results.standard} />
-                <ResultRow label="British auctions that were extended" row={results.extended} />
-                <ResultRow label="British auctions with no extension" row={results.notExtended} />
-              </tbody>
-            </table>
-          </div>
-        </section>
-        </div>
 
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Recent activity</h2>
-          </div>
+        <section className="panel dash-feed">
+          <header className="panel-head">
+            <div>
+              <h2>Recent activity</h2>
+              <p className="panel-sub">Across all auctions</p>
+            </div>
+          </header>
           {recentActivity.length === 0 ? (
             <EmptyState title="No activity yet" />
           ) : (
-            <ul className="feed">
-              {recentActivity.map((a) => (
-                <li key={a.id} className={`feed-item ev-${a.eventType.toLowerCase()}`}>
-                  <div className="feed-meta">
-                    <Link to={`/auctions/${a.rfqId}`}>{a.referenceId}</Link>
-                    <span className="muted" title={smartTime(a.createdAt, now)}>{timeAgo(a.createdAt, now)}</span>
+            <ul className="mini-feed">
+              {recentActivity.slice(0, 8).map((a) => (
+                <li key={a.id} className={`ev-${a.eventType.toLowerCase()}`}>
+                  <span className="ft-icon"><Icon name={EVENT_ICONS[a.eventType]} size={13} /></span>
+                  <div>
+                    <div className="mini-feed-head">
+                      <Link to={`/auctions/${a.rfqId}`}>{a.referenceId}</Link>
+                      <span className="muted" title={smartTime(a.createdAt, now)}>{timeAgo(a.createdAt, now)}</span>
+                    </div>
+                    <p><span className="mini-feed-type">{EVENT_LABELS[a.eventType]}.</span> {a.message}</p>
                   </div>
-                  <div className="feed-type">{EVENT_LABELS[a.eventType]}</div>
-                  <div className="feed-text">{a.message}</div>
                 </li>
               ))}
             </ul>
           )}
         </section>
-      </div>
 
+        <section className="panel dash-results">
+          <header className="panel-head">
+            <div>
+              <h2>Results from finished RFQs</h2>
+              <p className="panel-sub">How far the final L1 price ended below the average opening quote</p>
+            </div>
+          </header>
+          <div className="results-grid">
+            <div>
+              <h3 className="mini-title">Average price drop</h3>
+              <HBars
+                format={(v) => `${v}%`}
+                rows={[
+                  { label: 'British auctions', value: results.british.avgPriceDropPercent },
+                  { label: 'Standard RFQs', value: results.standard.avgPriceDropPercent },
+                  { label: 'Extended auctions', value: results.extended.avgPriceDropPercent },
+                  { label: 'Not extended', value: results.notExtended.avgPriceDropPercent },
+                ]}
+              />
+            </div>
+            <div>
+              <h3 className="mini-title">Average bids per RFQ</h3>
+              <HBars
+                rows={[
+                  { label: 'British auctions', value: results.british.avgBidsPerRfq },
+                  { label: 'Standard RFQs', value: results.standard.avgBidsPerRfq },
+                  { label: 'Extended auctions', value: results.extended.avgBidsPerRfq },
+                  { label: 'Not extended', value: results.notExtended.avgBidsPerRfq },
+                ]}
+              />
+            </div>
+          </div>
+          <p className="footnote">
+            Based on {results.british.rfqCount} finished British auctions and {results.standard.rfqCount} standard RFQs.
+          </p>
+        </section>
+      </div>
     </>
   );
 }
 
-function Stat({ label, value, to, warn }) {
+function Kpi({ label, value, hint, to, warn, accent, spark }) {
   const body = (
     <>
-      <span className={`stat-value ${warn ? 'text-warn' : ''}`}>{value}</span>
-      <span className="stat-label">{label}</span>
+      <span className="kpi-label">{label}</span>
+      <span className={`kpi-value ${warn ? 'text-warn' : ''} ${accent ? 'kpi-accent' : ''}`}>{value}</span>
+      <span className="kpi-hint">{hint}</span>
+      {spark && <Sparkline values={spark} />}
     </>
   );
-  return to ? <Link to={to} className="stat stat-link">{body}</Link> : <div className="stat">{body}</div>;
+  return to ? <Link to={to} className="kpi kpi-link">{body}</Link> : <div className="kpi">{body}</div>;
 }
 
-function ResultRow({ label, row }) {
+function DashboardSkeleton() {
   return (
-    <tr>
-      <td>{label}</td>
-      <td className="num">{row.rfqCount}</td>
-      <td className="num">{row.avgBidsPerRfq ?? '—'}</td>
-      <td className="num">{row.avgPriceDropPercent == null ? '—' : `${row.avgPriceDropPercent}%`}</td>
-    </tr>
+    <>
+      <Skeleton className="sk-title" />
+      <div className="kpis">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="sk-kpi" />)}</div>
+      <div className="dash-grid">
+        <Skeleton className="sk-panel dash-activity" />
+        <Skeleton className="sk-panel dash-status" />
+      </div>
+    </>
   );
 }

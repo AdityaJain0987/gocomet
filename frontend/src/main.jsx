@@ -8,6 +8,12 @@ import CreateRfq from './pages/CreateRfq.jsx';
 import AuctionDetails from './pages/AuctionDetails.jsx';
 import Suppliers from './pages/Suppliers.jsx';
 import { EmptyState } from './components/common.jsx';
+import { ToastProvider } from './components/Toast.jsx';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/space-grotesk';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource/jetbrains-mono/600.css';
 import './styles.css';
 
 function NotFound() {
@@ -20,6 +26,7 @@ function NotFound() {
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
+    <ToastProvider>
     <BrowserRouter>
       <Routes>
         <Route element={<Layout />}>
@@ -32,5 +39,6 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         </Route>
       </Routes>
     </BrowserRouter>
+    </ToastProvider>
   </React.StrictMode>
 );

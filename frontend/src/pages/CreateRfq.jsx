@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { TRIGGER_OPTIONS, smartTime } from '../lib/format.js';
-import { ErrorBox, Loading } from '../components/common.jsx';
+import { ErrorBox, Loading, PageHeader } from '../components/common.jsx';
+import { useToast } from '../components/Toast.jsx';
+import Icon from '../components/Icon.jsx';
 
 const MIN = 60000;
 const CURRENCIES = ['USD', 'EUR', 'INR', 'AED', 'SGD'];
@@ -17,7 +19,6 @@ function toLocalInput(ms) {
 function defaultForm() {
   const start = Math.ceil(Date.now() / (5 * MIN)) * 5 * MIN;
   const close = start + 60 * MIN;
-  const pickup = new Date(close + 2 * 24 * 60 * MIN);
   return {
     name: '',
     referenceId: '',
@@ -25,7 +26,7 @@ function defaultForm() {
     destination: '',
     cargoDetails: '',
     currency: 'USD',
-    pickupDate: toLocalInput(pickup.getTime()).slice(0, 10),
+    pickupDate: toLocalInput(close + 2 * 24 * 60 * MIN).slice(0, 10),
     bidStartAt: toLocalInput(start),
     bidCloseAt: toLocalInput(close),
     forcedCloseAt: toLocalInput(close + 30 * MIN),
@@ -39,8 +40,16 @@ function defaultForm() {
 
 const parseLocal = (value) => (value ? new Date(value).getTime() : NaN);
 
+const SECTIONS = [
+  ['shipment', 'Shipment'],
+  ['schedule', 'Bidding times'],
+  ['rules', 'Auction rules'],
+  ['suppliers', 'Suppliers'],
+];
+
 export default function CreateRfq() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [form, setForm] = useState(defaultForm);
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
@@ -103,6 +112,7 @@ export default function CreateRfq() {
     setErrors(e);
     if (Object.keys(e).length > 0) {
       document.querySelector(`[name="${Object.keys(e)[0]}"]`)?.focus();
+      toast({ type: 'error', title: 'Please fix the highlighted fields', body: Object.values(e)[0] });
       return;
     }
     setSaving(true);
@@ -126,164 +136,226 @@ export default function CreateRfq() {
         }),
         supplierIds: form.supplierIds,
       });
+      toast({ type: 'success', title: `${rfq.referenceId} created`, body: 'Suppliers can bid from the start time.' });
       navigate(`/auctions/${rfq.id}`);
     } catch (err) {
       setServerError(err);
       setErrors(err.fields ?? {});
       setSaving(false);
+      toast({ type: 'error', title: 'RFQ not created', body: err.message });
     }
   }
 
-  const summaryReady = form.isBritishAuction && !Number.isNaN(close) && !Number.isNaN(forced) && forced > close && x > 0 && y > 0;
+  const sectionDone = {
+    shipment: form.name.trim() && form.origin.trim() && form.destination.trim() && form.pickupDate,
+    schedule: !Number.isNaN(start) && !Number.isNaN(close) && close > start && (!form.isBritishAuction || forced > close),
+    rules: !form.isBritishAuction || (x > 0 && y > 0),
+    suppliers: form.supplierIds.length >= 2,
+  };
 
   return (
     <>
-      <div className="crumbs">
-        <Link to="/auctions">Auctions</Link> / New RFQ
-      </div>
-      <div className="page-head">
-        <div>
-          <h1>Create a new RFQ</h1>
-          <p className="muted">Set the shipment details, the bidding times and who can bid.</p>
-        </div>
-      </div>
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <Link to="/auctions">Auctions</Link>
+        <Icon name="chevronRight" size={12} />
+        <span>New RFQ</span>
+      </nav>
+      <PageHeader eyebrow="New RFQ" title="Create a request for quotation" subtitle="Set the shipment, the bidding times, the auction rules and who can bid." />
 
-      <form className="create-form" onSubmit={handleSubmit} noValidate>
-        <section className="panel form-section">
-          <h2>Shipment</h2>
-          <div className="form-grid">
-            <Field label="RFQ name" error={errors.name} wide>
-              <input name="name" value={form.name} onChange={(e) => setField('name', e.target.value)} placeholder="e.g. Pharma shipment, 1,200 kg" maxLength={120} />
-            </Field>
-            <Field label="Reference ID" hint="Leave empty to create one automatically" error={errors.referenceId}>
-              <input name="referenceId" value={form.referenceId} onChange={(e) => setField('referenceId', e.target.value.toUpperCase())} placeholder="RFQ-2026-0042" maxLength={30} />
-            </Field>
-            <Field label="Currency" error={errors.currency}>
-              <select name="currency" value={form.currency} onChange={(e) => setField('currency', e.target.value)}>
-                {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
-              </select>
-            </Field>
-            <Field label="Origin" error={errors.origin}>
-              <input name="origin" value={form.origin} onChange={(e) => setField('origin', e.target.value)} placeholder="Mumbai (BOM)" maxLength={80} />
-            </Field>
-            <Field label="Destination" error={errors.destination}>
-              <input name="destination" value={form.destination} onChange={(e) => setField('destination', e.target.value)} placeholder="Frankfurt (FRA)" maxLength={80} />
-            </Field>
-            <Field label="Pickup / service date" error={errors.pickupDate}>
-              <input name="pickupDate" type="date" value={form.pickupDate} onChange={(e) => setField('pickupDate', e.target.value)} />
-            </Field>
-            <Field label="Cargo details (optional)" error={errors.cargoDetails} wide>
-              <textarea name="cargoDetails" rows={2} value={form.cargoDetails} onChange={(e) => setField('cargoDetails', e.target.value)} placeholder="Weight, pieces, temperature range, special handling" maxLength={500} />
-            </Field>
-          </div>
-        </section>
-
-        <section className="panel form-section">
-          <h2>Bidding times</h2>
-          <div className="form-grid form-grid-3">
-            <Field label="Bid start" error={errors.bidStartAt}>
-              <input name="bidStartAt" type="datetime-local" value={form.bidStartAt} onChange={(e) => setField('bidStartAt', e.target.value)} />
-            </Field>
-            <Field label="Bid close" error={errors.bidCloseAt}>
-              <input name="bidCloseAt" type="datetime-local" value={form.bidCloseAt} onChange={(e) => setField('bidCloseAt', e.target.value)} />
-            </Field>
-            {form.isBritishAuction && (
-              <Field label="Forced bid close" hint="The auction can never run past this time" error={errors.forcedCloseAt}>
-                <input name="forcedCloseAt" type="datetime-local" value={form.forcedCloseAt} onChange={(e) => setField('forcedCloseAt', e.target.value)} />
+      <div className="create-layout">
+        <form className="create-form" onSubmit={handleSubmit} noValidate>
+          <section className="panel form-section" id="shipment">
+            <SectionTitle n={1} title="Shipment" done={sectionDone.shipment} />
+            <div className="form-grid">
+              <Field label="RFQ name" error={errors.name} wide>
+                <input name="name" value={form.name} onChange={(e) => setField('name', e.target.value)} placeholder="e.g. Pharma shipment, 1,200 kg" maxLength={120} />
               </Field>
+              <Field label="Reference ID" hint="Leave empty to create one automatically" error={errors.referenceId}>
+                <input name="referenceId" value={form.referenceId} onChange={(e) => setField('referenceId', e.target.value.toUpperCase())} placeholder="RFQ-2026-0042" maxLength={30} />
+              </Field>
+              <Field label="Currency" error={errors.currency}>
+                <select name="currency" value={form.currency} onChange={(e) => setField('currency', e.target.value)}>
+                  {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
+                </select>
+              </Field>
+              <Field label="Origin" error={errors.origin}>
+                <input name="origin" value={form.origin} onChange={(e) => setField('origin', e.target.value)} placeholder="Mumbai (BOM)" maxLength={80} />
+              </Field>
+              <Field label="Destination" error={errors.destination}>
+                <input name="destination" value={form.destination} onChange={(e) => setField('destination', e.target.value)} placeholder="Frankfurt (FRA)" maxLength={80} />
+              </Field>
+              <Field label="Pickup / service date" error={errors.pickupDate}>
+                <input name="pickupDate" type="date" value={form.pickupDate} onChange={(e) => setField('pickupDate', e.target.value)} />
+              </Field>
+              <Field label="Cargo details" hint="Optional" error={errors.cargoDetails} wide>
+                <textarea name="cargoDetails" rows={2} value={form.cargoDetails} onChange={(e) => setField('cargoDetails', e.target.value)} placeholder="Weight, pieces, temperature range, special handling" maxLength={500} />
+              </Field>
+            </div>
+          </section>
+
+          <section className="panel form-section" id="schedule">
+            <SectionTitle n={2} title="Bidding times" done={sectionDone.schedule} />
+            <div className="form-grid form-grid-3">
+              <Field label="Bid start" error={errors.bidStartAt}>
+                <input name="bidStartAt" type="datetime-local" value={form.bidStartAt} onChange={(e) => setField('bidStartAt', e.target.value)} />
+              </Field>
+              <Field label="Bid close" error={errors.bidCloseAt}>
+                <input name="bidCloseAt" type="datetime-local" value={form.bidCloseAt} onChange={(e) => setField('bidCloseAt', e.target.value)} />
+              </Field>
+              {form.isBritishAuction && (
+                <Field label="Forced bid close" hint="The auction never runs past this" error={errors.forcedCloseAt}>
+                  <input name="forcedCloseAt" type="datetime-local" value={form.forcedCloseAt} onChange={(e) => setField('forcedCloseAt', e.target.value)} />
+                </Field>
+              )}
+            </div>
+          </section>
+
+          <section className="panel form-section" id="rules">
+            <div className="section-toggle">
+              <SectionTitle n={3} title="Auction rules" done={sectionDone.rules} />
+              <label className="switch">
+                <input type="checkbox" checked={form.isBritishAuction} onChange={(e) => setField('isBritishAuction', e.target.checked)} />
+                <span>British auction {form.isBritishAuction ? 'on' : 'off'}</span>
+              </label>
+            </div>
+
+            {form.isBritishAuction ? (
+              <>
+                <div className="form-grid">
+                  <Field label="Trigger window (X minutes)" hint="How close to the end we watch for bids" error={errors.triggerWindowMinutes}>
+                    <input name="triggerWindowMinutes" type="number" min="1" max="240" value={form.triggerWindowMinutes} onChange={(e) => setField('triggerWindowMinutes', e.target.value)} />
+                  </Field>
+                  <Field label="Extension (Y minutes)" hint="Time added each time the trigger fires" error={errors.extensionMinutes}>
+                    <input name="extensionMinutes" type="number" min="1" max="240" value={form.extensionMinutes} onChange={(e) => setField('extensionMinutes', e.target.value)} />
+                  </Field>
+                </div>
+                <fieldset className="choice-group">
+                  <legend>Extend the auction when</legend>
+                  {TRIGGER_OPTIONS.map((opt) => (
+                    <label key={opt.value} className={`choice ${form.triggerType === opt.value ? 'selected' : ''}`}>
+                      <input type="radio" name="triggerType" value={opt.value} checked={form.triggerType === opt.value} onChange={() => setField('triggerType', opt.value)} />
+                      <span>
+                        <strong>{opt.label}</strong>
+                        <small>{opt.help}</small>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              </>
+            ) : (
+              <p className="muted">This RFQ closes at the bid close time and is never extended.</p>
             )}
-          </div>
-        </section>
+          </section>
 
-        <section className="panel form-section">
-          <div className="section-toggle">
-            <h2>British auction</h2>
-            <label className="switch">
-              <input type="checkbox" checked={form.isBritishAuction} onChange={(e) => setField('isBritishAuction', e.target.checked)} />
-              <span>{form.isBritishAuction ? 'On' : 'Off'}</span>
-            </label>
-          </div>
-
-          {form.isBritishAuction ? (
-            <>
-              <div className="form-grid">
-                <Field label="Trigger window (X minutes)" hint="How close to the end we watch for bids" error={errors.triggerWindowMinutes}>
-                  <input name="triggerWindowMinutes" type="number" min="1" max="240" value={form.triggerWindowMinutes} onChange={(e) => setField('triggerWindowMinutes', e.target.value)} />
-                </Field>
-                <Field label="Extension (Y minutes)" hint="Time added each time the trigger fires" error={errors.extensionMinutes}>
-                  <input name="extensionMinutes" type="number" min="1" max="240" value={form.extensionMinutes} onChange={(e) => setField('extensionMinutes', e.target.value)} />
-                </Field>
-              </div>
-
-              <fieldset className="choice-group">
-                <legend>Extend the auction when</legend>
-                {TRIGGER_OPTIONS.map((opt) => (
-                  <label key={opt.value} className={`choice ${form.triggerType === opt.value ? 'selected' : ''}`}>
-                    <input type="radio" name="triggerType" value={opt.value} checked={form.triggerType === opt.value} onChange={() => setField('triggerType', opt.value)} />
-                    <span>
-                      <strong>{opt.label}</strong>
-                      <small>{opt.help}</small>
-                    </span>
+          <section className="panel form-section" id="suppliers">
+            <div className="section-toggle">
+              <SectionTitle n={4} title={`Invite suppliers${form.supplierIds.length ? ` · ${form.supplierIds.length} selected` : ''}`} done={sectionDone.suppliers} />
+              {suppliers?.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  onClick={() => setField('supplierIds', form.supplierIds.length === suppliers.length ? [] : suppliers.map((s) => s.id))}
+                >
+                  {form.supplierIds.length === suppliers.length ? 'Clear all' : 'Select all'}
+                </button>
+              )}
+            </div>
+            {supplierError ? (
+              <ErrorBox error={supplierError} onRetry={loadSuppliers} />
+            ) : !suppliers ? (
+              <Loading text="Loading suppliers…" />
+            ) : suppliers.length === 0 ? (
+              <p className="muted">No suppliers yet. <Link to="/suppliers">Add suppliers</Link> first.</p>
+            ) : (
+              <div className="supplier-picks" name="supplierIds" tabIndex={-1}>
+                {suppliers.map((s) => (
+                  <label key={s.id} className={`pick ${form.supplierIds.includes(s.id) ? 'selected' : ''}`}>
+                    <input type="checkbox" checked={form.supplierIds.includes(s.id)} onChange={() => toggleSupplier(s.id)} />
+                    <span>{s.name}</span>
+                    <small>{s.code}</small>
                   </label>
                 ))}
-              </fieldset>
-
-              {summaryReady && (
-                <p className="summary">
-                  From <strong>{smartTime(close - x * MIN)}</strong> to the close time, a qualifying bid moves the close
-                  time forward by <strong>{y} min</strong> (first time: {smartTime(close)} → {smartTime(Math.min(close + y * MIN, forced))}).
-                  Bidding always stops by <strong>{smartTime(forced)}</strong>.
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="muted">This RFQ closes at the bid close time. It will not be extended.</p>
-          )}
-        </section>
-
-        <section className="panel form-section">
-          <div className="section-toggle">
-            <h2>Invite suppliers</h2>
-            {suppliers?.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-small"
-                onClick={() => setField('supplierIds', form.supplierIds.length === suppliers.length ? [] : suppliers.map((s) => s.id))}
-              >
-                {form.supplierIds.length === suppliers.length ? 'Clear all' : 'Select all'}
-              </button>
+              </div>
             )}
+            {errors.supplierIds && <small className="field-error">{errors.supplierIds}</small>}
+          </section>
+
+          {serverError && <div className="alert alert-error" role="alert"><Icon name="alert" size={16} /><span className="alert-text">{serverError.message}</span></div>}
+
+          <div className="form-actions">
+            <Link to="/auctions" className="btn">Cancel</Link>
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? 'Creating…' : 'Create RFQ'}
+            </button>
           </div>
-          {supplierError ? (
-            <ErrorBox error={supplierError} onRetry={loadSuppliers} />
-          ) : !suppliers ? (
-            <Loading text="Loading suppliers…" />
-          ) : suppliers.length === 0 ? (
-            <p className="muted">No suppliers yet. <Link to="/suppliers">Add suppliers</Link> first.</p>
-          ) : (
-            <div className="supplier-picks" name="supplierIds" tabIndex={-1}>
-              {suppliers.map((s) => (
-                <label key={s.id} className={`pick ${form.supplierIds.includes(s.id) ? 'selected' : ''}`}>
-                  <input type="checkbox" checked={form.supplierIds.includes(s.id)} onChange={() => toggleSupplier(s.id)} />
-                  <span>{s.name}</span>
-                  <small className="muted">{s.code}</small>
-                </label>
+        </form>
+
+        <aside className="create-aside">
+          <div className="panel preview">
+            <span className="eyebrow">Live preview</span>
+            <h2>{form.name.trim() || 'Untitled RFQ'}</h2>
+            <p className="muted small">
+              {form.origin.trim() || 'Origin'} <Icon name="arrowRight" size={11} /> {form.destination.trim() || 'Destination'}
+            </p>
+            <SchedulePreview start={start} close={close} forced={forced} british={form.isBritishAuction} x={x} y={y} />
+            <ol className="steps">
+              {SECTIONS.map(([key, label]) => (
+                <li key={key} className={sectionDone[key] ? 'done' : ''}>
+                  <a href={`#${key}`}>
+                    <span className="step-dot">{sectionDone[key] ? <Icon name="check" size={11} strokeWidth={2.5} /> : null}</span>
+                    {label}
+                  </a>
+                </li>
               ))}
-            </div>
-          )}
-          {errors.supplierIds && <small className="field-error">{errors.supplierIds}</small>}
-        </section>
-
-        {serverError && <div className="alert alert-error" role="alert">{serverError.message}</div>}
-
-        <div className="form-actions">
-          <Link to="/auctions" className="btn">Cancel</Link>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Creating…' : 'Create RFQ'}
-          </button>
-        </div>
-      </form>
+            </ol>
+          </div>
+        </aside>
+      </div>
     </>
+  );
+}
+
+// Draws the configured schedule so X, Y and the forced close are easy to understand.
+function SchedulePreview({ start, close, forced, british, x, y }) {
+  const valid = !Number.isNaN(start) && !Number.isNaN(close) && close > start && (!british || forced > close);
+  if (!valid) return <p className="preview-empty">Set valid bidding times to see the schedule.</p>;
+  const end = british ? forced : close;
+  const pct = (t) => Math.min(100, Math.max(0, ((t - start) / (end - start)) * 100));
+  const windowStart = close - (x > 0 ? x : 0) * MIN;
+  const firstExt = Math.min(close + (y > 0 ? y : 0) * MIN, forced);
+
+  return (
+    <div className="sched">
+      <div className="tl-track">
+        <div className="tl-elapsed" style={{ width: `${pct(close)}%` }} />
+        {british && <div className="tl-window" style={{ left: `${pct(windowStart)}%`, width: `${pct(close) - pct(windowStart)}%` }} />}
+        {british && <div className="tl-ext tl-ext-ghost" style={{ left: `${pct(close)}%`, width: `${pct(firstExt) - pct(close)}%` }} />}
+        <span className="tl-mark tl-mark-close" style={{ left: `${pct(close)}%` }} />
+      </div>
+      <dl className="sched-facts">
+        <div><dt>Opens</dt><dd>{smartTime(start)}</dd></div>
+        <div><dt>Closes</dt><dd>{smartTime(close)}</dd></div>
+        {british && <div><dt>Window from</dt><dd>{smartTime(windowStart)}</dd></div>}
+        {british && <div><dt>Hard stop</dt><dd>{smartTime(forced)}</dd></div>}
+      </dl>
+      {british ? (
+        <p className="sched-note">
+          A qualifying bid after <strong>{smartTime(windowStart)}</strong> moves the close to <strong>{smartTime(firstExt)}</strong>.
+          Up to {Math.max(0, Math.ceil((forced - close) / ((y > 0 ? y : 1) * MIN)))} extensions fit before the forced close.
+        </p>
+      ) : (
+        <p className="sched-note">Standard RFQ: bidding stops at the close time.</p>
+      )}
+    </div>
+  );
+}
+
+function SectionTitle({ n, title, done }) {
+  return (
+    <h2 className="section-title">
+      <span className={`section-num ${done ? 'done' : ''}`}>{done ? <Icon name="check" size={12} strokeWidth={2.5} /> : n}</span>
+      {title}
+    </h2>
   );
 }
 

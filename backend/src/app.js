@@ -25,7 +25,12 @@ export function createApp(service, { clock = () => Date.now(), staticDir = null,
     send(res, 200, { ok: true });
   });
 
-  api.get('/dashboard', async (req, res) => send(res, 200, await service.getDashboard()));
+  api.get('/dashboard', async (req, res) => {
+    // Browser's getTimezoneOffset(): minutes behind UTC (India is -330).
+    const tz = Number(req.query.tz ?? 0);
+    if (!Number.isInteger(tz) || Math.abs(tz) > 840) throw new AppError(400, 'BAD_FILTER', 'Invalid time zone offset');
+    send(res, 200, await service.getDashboard({ tzOffsetMinutes: -tz }));
+  });
 
   api.get('/suppliers', async (req, res) => send(res, 200, { suppliers: await service.listSuppliers() }));
 

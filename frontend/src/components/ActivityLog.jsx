@@ -1,14 +1,24 @@
 import { useState } from 'react';
-import { smartTime, timeOnly } from '../lib/format.js';
+import { smartTime } from '../lib/format.js';
 import { EmptyState } from './common.jsx';
+import Icon from './Icon.jsx';
 
 export const EVENT_LABELS = {
   RFQ_CREATED: 'RFQ created',
   BID_SUBMITTED: 'Bid submitted',
   TIME_EXTENDED: 'Time extended',
-  EXTENSION_LIMIT_REACHED: 'Not extended (forced close limit)',
+  EXTENSION_LIMIT_REACHED: 'Not extended · forced close limit',
   AUCTION_CLOSED: 'Auction closed',
   AUCTION_FORCE_CLOSED: 'Auction force closed',
+};
+
+export const EVENT_ICONS = {
+  RFQ_CREATED: 'doc',
+  BID_SUBMITTED: 'gavel',
+  TIME_EXTENDED: 'clock',
+  EXTENSION_LIMIT_REACHED: 'alert',
+  AUCTION_CLOSED: 'flag',
+  AUCTION_FORCE_CLOSED: 'flag',
 };
 
 const FILTERS = [
@@ -19,16 +29,15 @@ const FILTERS = [
 
 export default function ActivityLog({ activity, now }) {
   const [filter, setFilter] = useState('all');
-  const test = FILTERS.find(([key]) => key === filter)[2];
-  const shown = activity.filter(test);
+  const shown = activity.filter(FILTERS.find(([key]) => key === filter)[2]);
 
   return (
     <div>
       <div className="segmented segmented-small" role="group" aria-label="Filter activity">
-        {FILTERS.map(([key, label]) => (
+        {FILTERS.map(([key, label, test]) => (
           <button key={key} type="button" className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>
             {label}
-            <span className="count">{activity.filter(FILTERS.find(([k]) => k === key)[2]).length}</span>
+            <span className="count">{activity.filter(test).length}</span>
           </button>
         ))}
       </div>
@@ -36,25 +45,29 @@ export default function ActivityLog({ activity, now }) {
       {shown.length === 0 ? (
         <EmptyState title="Nothing here yet" />
       ) : (
-        <ol className="timeline">
+        <ol className="feed-timeline">
           {shown.map((e) => (
-            <li key={e.id} className={`timeline-item ev-${e.eventType.toLowerCase()}`}>
-              <time className="timeline-time" title={new Date(e.createdAt).toLocaleString()}>
-                {smartTime(e.createdAt, now)}
-                <span className="sec">{timeOnly(e.createdAt, true).slice(-3)}</span>
-              </time>
-              <div className="timeline-body">
-                <div className="timeline-type">{EVENT_LABELS[e.eventType] ?? e.eventType}</div>
+            <li key={e.id} className={`ft-item ev-${e.eventType.toLowerCase()}`}>
+              <span className="ft-icon"><Icon name={EVENT_ICONS[e.eventType]} size={14} /></span>
+              <div className="ft-body">
+                <div className="ft-head">
+                  <span className="ft-type">{EVENT_LABELS[e.eventType] ?? e.eventType}</span>
+                  <time className="ft-time" title={new Date(e.createdAt).toLocaleString()}>
+                    {smartTime(e.createdAt, now)}:{String(new Date(e.createdAt).getSeconds()).padStart(2, '0')}
+                  </time>
+                </div>
                 {e.extension ? (
                   <>
                     <div className="ext-change">
-                      Close time <s>{smartTime(e.extension.previousCloseAt, now)}</s> → <strong>{smartTime(e.extension.newCloseAt, now)}</strong>
+                      <span className="ext-old">{smartTime(e.extension.previousCloseAt, now)}</span>
+                      <Icon name="arrowRight" size={13} />
+                      <span className="ext-new">{smartTime(e.extension.newCloseAt, now)}</span>
                       {e.extension.cappedAtForced && <span className="tag tag-warn">capped at forced close</span>}
                     </div>
-                    <div className="timeline-text">Reason: {e.extension.reason}</div>
+                    <p className="ft-text"><span className="muted">Reason:</span> {e.extension.reason}</p>
                   </>
                 ) : (
-                  <div className="timeline-text">{e.message}</div>
+                  <p className="ft-text">{e.message}</p>
                 )}
               </div>
             </li>

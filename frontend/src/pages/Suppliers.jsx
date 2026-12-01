@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { usePolling } from '../lib/hooks.js';
-import { EmptyState, ErrorBox, Loading } from '../components/common.jsx';
+import { EmptyState, ErrorBox, Loading, PageHeader } from '../components/common.jsx';
+import { useToast } from '../components/Toast.jsx';
 
 const EMPTY = { name: '', code: '', contactEmail: '' };
 
@@ -11,6 +12,7 @@ export default function Suppliers() {
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
+  const toast = useToast();
 
   function setField(name, value) {
     setForm((f) => ({ ...f, [name]: value }));
@@ -32,6 +34,7 @@ export default function Suppliers() {
       const { supplier } = await api.createSupplier(form);
       setForm(EMPTY);
       setMessage({ type: 'success', text: `${supplier.name} added.` });
+      toast({ type: 'success', title: `${supplier.name} added`, body: 'You can now invite them to RFQs.' });
       reload();
     } catch (err) {
       setErrors(err.fields ?? {});
@@ -45,14 +48,9 @@ export default function Suppliers() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Suppliers</h1>
-          <p className="muted">Freight forwarders and carriers who can be invited to RFQs.</p>
-        </div>
-      </div>
+      <PageHeader eyebrow="Suppliers" title="Supplier directory" subtitle="Freight forwarders and carriers who can be invited to RFQs." />
 
-      <div className="grid-detail">
+      <div className="detail-grid">
         <section className="panel panel-flush">
           {loading && !data ? (
             <Loading />
@@ -75,7 +73,9 @@ export default function Suppliers() {
                 <tbody>
                   {suppliers.map((s) => (
                     <tr key={s.id}>
-                      <td className="strong">{s.name}</td>
+                      <td>
+                        <span className="supplier-name"><span className="avatar" aria-hidden="true">{s.name.slice(0, 2).toUpperCase()}</span>{s.name}</span>
+                      </td>
                       <td className="mono">{s.code}</td>
                       <td>{s.contactEmail ?? <span className="muted">—</span>}</td>
                       <td className="num">{s.rfqCount} RFQ{s.rfqCount === 1 ? '' : 's'}</td>

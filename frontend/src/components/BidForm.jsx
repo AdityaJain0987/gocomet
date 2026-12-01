@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { money, smartTime } from '../lib/format.js';
+import { useToast } from './Toast.jsx';
+import Icon from './Icon.jsx';
 
 const newBidId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
@@ -48,6 +50,7 @@ export default function BidForm({ rfq, ranking, suppliers, now, supplierId, onSu
   const [edited, setEdited] = useState(false);
   const [serverError, setServerError] = useState(null);
   const bidIdRef = useRef(newBidId());
+  const toast = useToast();
 
   const mine = ranking.find((r) => r.supplierId === supplierId);
   const l1 = ranking[0];
@@ -128,9 +131,17 @@ export default function BidForm({ rfq, ranking, suppliers, now, supplierId, onSu
       setResult(res);
       setEdited(false);
       onPlaced(res);
+      toast({
+        type: 'success',
+        title: res.duplicate ? 'Bid was already saved' : `Bid placed · you are L${res.rank}`,
+        body: res.extension
+          ? `Auction extended to ${smartTime(res.extension.newCloseAt)}${res.extension.cappedAtForced ? ' (forced close limit)' : ''}.`
+          : res.limitReached ? 'Trigger met, but the auction is already at its forced close time.' : undefined,
+      });
     } catch (err) {
       setServerError(err);
       if (err.fields) setErrors(err.fields);
+      toast({ type: 'error', title: 'Bid not placed', body: err.message });
     } finally {
       setSubmitting(false);
     }
@@ -150,6 +161,7 @@ export default function BidForm({ rfq, ranking, suppliers, now, supplierId, onSu
 
       {!isOpen && (
         <div className="alert alert-muted">
+          <Icon name="info" size={15} />
           {rfq.status === 'UPCOMING'
             ? `Bidding opens at ${smartTime(rfq.bidStartAt, now)}.`
             : 'Bidding is closed. No more bids can be placed.'}

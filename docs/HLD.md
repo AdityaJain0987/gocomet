@@ -21,12 +21,12 @@ flowchart LR
         CLOSER[Close checker<br/>runs every 2 s]
     end
 
-    DB[(SQLite<br/>WAL mode)]
+    DB[(PostgreSQL)]
 
     UI -- "fetch JSON, poll every 3-10 s" --> API
     API --> SVC
     SVC --> RULES
-    SVC -- "BEGIN IMMEDIATE transaction" --> DB
+    SVC -- "transaction + SELECT ... FOR UPDATE" --> DB
     CLOSER --> SVC
 ```
 
@@ -37,7 +37,7 @@ flowchart LR
 | Auction service | `backend/src/services/auctionService.js` | All database work for RFQs and bids, one transaction per bid |
 | Auction rules | `backend/src/services/auctionRules.js` | Ranking, status, trigger window, trigger checks, next close time. No database, easy to test |
 | Close checker | `setInterval` in `server.js` | Writes the "auction closed" log entry once an auction ends |
-| Database | SQLite through Node's built-in `node:sqlite` | Storage, constraints, write lock |
+| Database | PostgreSQL through `pg` (connection pool) | Storage, constraints, row locks |
 
 In production mode the same Express server also serves the built frontend from `frontend/dist`, so the whole app runs as one process on one port.
 
@@ -45,12 +45,12 @@ In production mode the same Express server also serves the built frontend from `
 
 **The backend owns time and status.** The status (Upcoming, Active, Closed, Force closed) is always worked out from the stored times and the server clock. Every API response includes `serverTime`. The UI uses it to correct its countdown, so a wrong clock on the user's computer does not matter. The UI countdown is only for display. The server decides whether a bid is accepted.
 
-**One write transaction per bid.** Placing a bid runs inside `BEGIN IMMEDIATE`. This takes SQLite's write lock before anything is read. The server reads the time *after* it has the lock. Then it checks the auction state, saves the bid, compares rankings and extends the close time. So:
+**One transaction per bid, with a row lock.** Placing a bid starts a transaction and runs `SELECT * FROM rfqs WHERE id = $1 FOR UPDATE`. This locks only that auction's row before anything else is read. A second bid on the same auction waits until the first commits; bids on other auctions are not blocked. The server reads the time *after* it has the lock. Then it checks the auction state, saves the bid, compares rankings and extends the close time. So:
 - two bids can never both read the same "before" ranking,
 - bid order and bid timestamps always agree,
 - the close time is only changed by one bid at a time.
 
-Node runs JavaScript on one thread and `node:sqlite` is synchronous, so inside one process bids already run one after another. The write lock also covers the case of more than one server process using the same database file. There is a test for this case (`concurrency.test.js`): two worker threads with separate connections bid on the same auction at the same time.
+The lock lives in the database, so it also works with several server instances. There is a test for this (`concurrency.test.js`): two separate connection pools fire 40 bids at the same auction at the same time. The close checker uses `FOR UPDATE SKIP LOCKED`, so it never waits on an auction that is busy with a bid. Migrations use a PostgreSQL advisory lock so two instances starting together do not both migrate.
 
 **Database constraints are the last line of defence.** Even if the code had a bug, the schema rejects a forced close earlier than the close time, a current close past the forced close, a bid total that does not match its charges, and a second extension from the same bid.
 
@@ -60,7 +60,7 @@ Node runs JavaScript on one thread and `node:sqlite` is synchronous, so inside o
 
 **Polling instead of WebSockets.** The details page polls every 3 seconds, the list every 10 seconds and the dashboard every 5 seconds. Polling pauses while the tab is hidden. This is simple and good enough for a few users. WebSockets or Server-Sent Events would be the next step for many users.
 
-**SQLite.** No database server to install, and the built-in driver means no native module to compile. The schema is plain SQL and would move to PostgreSQL with small changes (`INTEGER PRIMARY KEY AUTOINCREMENT` to `BIGSERIAL`, `BEGIN IMMEDIATE` to `SELECT ... FOR UPDATE` on the RFQ row).
+**PostgreSQL.** Real row-level locking, `CHECK` and foreign key constraints, `DISTINCT ON` for "latest bid per supplier", and it runs on every host. The first version used SQLite (still on the `main` branch); moving over meant async queries, `$1` parameters, identity columns and the row lock above. For local work, `npm run db:local` starts an embedded PostgreSQL, and the tests start their own.
 
 ## Auction extension rules
 
