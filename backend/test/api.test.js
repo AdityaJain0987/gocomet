@@ -1,8 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDatabase } from '../src/db/connection.js';
 import { createAuctionService } from '../src/services/auctionService.js';
 import { createApp } from '../src/app.js';
+import { createTestDatabase, openPool } from './helpers.js';
 
 const MIN = 60 * 1000;
 let server;
@@ -10,9 +10,9 @@ let baseUrl;
 const clock = { now: Date.parse('2026-12-01T11:00:00Z') };
 
 before(async () => {
-  const db = openDatabase(':memory:');
-  const service = createAuctionService(db, { clock: () => clock.now });
-  server = createApp(service, { clock: () => clock.now }).listen(0);
+  const pool = openPool(await createTestDatabase());
+  const service = createAuctionService(pool, { clock: () => clock.now });
+  server = createApp(service, { clock: () => clock.now, checkDb: () => pool.query('SELECT 1') }).listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}/api`;
 });
@@ -94,6 +94,12 @@ test('full flow over HTTP: suppliers, RFQ, bids, extension, close', async () => 
   const dashboard = await call('GET', '/dashboard');
   assert.equal(dashboard.status, 200);
   assert.equal(dashboard.body.results.british.rfqCount, 1);
+});
+
+test('health check reaches the database', async () => {
+  const res = await call('GET', '/health');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.ok, true);
 });
 
 test('API returns clear errors for bad input', async () => {

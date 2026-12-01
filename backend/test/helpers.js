@@ -1,19 +1,49 @@
-import { openDatabase } from '../src/db/connection.js';
+import pg from 'pg';
+import { createPool } from '../src/db/connection.js';
 import { createAuctionService } from '../src/services/auctionService.js';
 
 export const MIN = 60 * 1000;
 export const T0 = Date.parse('2026-12-01T12:00:00Z'); // planned close time used in most tests
 export const iso = (ms) => new Date(ms).toISOString();
 
-// In-memory database plus a service whose clock we control.
-export function setup() {
-  const db = openDatabase(':memory:');
+const openPools = [];
+let dbCounter = 0;
+
+// A fresh, migrated database for one test.
+export async function createTestDatabase() {
+  const adminUrl = process.env.RFQ_TEST_ADMIN_URL;
+  if (!adminUrl) throw new Error('Run tests with "npm test" so the test database is set up');
+  const name = `rfq_test_${process.pid}_${++dbCounter}`;
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${name} TEMPLATE ${process.env.RFQ_TEST_TEMPLATE}`);
+  await admin.end();
+  const url = new URL(adminUrl);
+  url.pathname = `/${name}`;
+  return url.toString();
+}
+
+export function openPool(url, max = 4) {
+  const pool = createPool(url, { ssl: 'false', max, allowExitOnIdle: true });
+  openPools.push(pool);
+  return pool;
+}
+
+export async function closeAllPools() {
+  await Promise.all(openPools.splice(0).map((p) => p.end().catch(() => {})));
+}
+
+// Fresh database plus a service whose clock we control.
+export async function setup() {
+  const url = await createTestDatabase();
+  const pool = openPool(url);
   const clock = { now: T0 - 120 * MIN };
-  const service = createAuctionService(db, { clock: () => clock.now });
-  const suppliers = ['Alpha Freight', 'Bravo Cargo', 'Charlie Logistics', 'Delta Air Forwarding'].map((name, i) =>
-    service.createSupplier({ name, code: `S${i + 1}` })
-  );
-  return { db, clock, service, suppliers };
+  const service = createAuctionService(pool, { clock: () => clock.now });
+  const suppliers = [];
+  for (const [i, name] of ['Alpha Freight', 'Bravo Cargo', 'Charlie Logistics', 'Delta Air Forwarding'].entries()) {
+    suppliers.push(await service.createSupplier({ name, code: `S${i + 1}` }));
+  }
+  return { url, pool, clock, service, suppliers };
 }
 
 export function createAuction(ctx, overrides = {}) {

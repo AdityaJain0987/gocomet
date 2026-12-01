@@ -1,24 +1,26 @@
 {
-  "name": "rfq-auction-backend",
+  "name": "gocomet-rfq-backend",
   "version": "1.0.0",
-  "description": "British Auction RFQ system - API",
-  "directories": {
-    "test": "test"
-  },
+  "description": "GoComet British Auction RFQ system - API",
   "scripts": {
-    "start": "node --no-warnings=ExperimentalWarning --env-file-if-exists=.env src/server.js",
-    "dev": "node --no-warnings=ExperimentalWarning --env-file-if-exists=.env --watch src/server.js",
-    "migrate": "node --no-warnings=ExperimentalWarning --env-file-if-exists=.env src/db/migrateCli.js",
-    "seed": "node --no-warnings=ExperimentalWarning --env-file-if-exists=.env seed/seed.js",
-    "seed:reset": "node --no-warnings=ExperimentalWarning --env-file-if-exists=.env seed/seed.js --reset",
-    "test": "node --no-warnings=ExperimentalWarning --test \"test/**/*.test.js\""
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "node --env-file-if-exists=.env --watch src/server.js",
+    "db:local": "node scripts/localDb.js",
+    "migrate": "node --env-file-if-exists=.env src/db/migrateCli.js",
+    "seed": "node --env-file-if-exists=.env seed/seed.js",
+    "seed:reset": "node --env-file-if-exists=.env seed/seed.js --reset",
+    "test": "node scripts/test.js"
   },
   "type": "module",
   "dependencies": {
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
   },
   "private": true,
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.12"
+  },
+  "devDependencies": {
+    "embedded-postgres": "^18.7.0-beta.19"
   }
 }

@@ -1,29 +1,41 @@
 import { config } from './config.js';
-import { openDatabase } from './db/connection.js';
+import { createPool } from './db/connection.js';
+import { runMigrations } from './db/migrate.js';
 import { createAuctionService } from './services/auctionService.js';
 import { createApp } from './app.js';
 
-const db = openDatabase(config.dbPath);
-const service = createAuctionService(db);
-const app = createApp(service, { staticDir: config.staticDir });
+const pool = createPool(config.databaseUrl, { ssl: config.databaseSsl });
+pool.on('error', (err) => console.error('Idle database connection error:', err.message));
+
+await runMigrations(pool);
+const service = createAuctionService(pool);
+const app = createApp(service, {
+  staticDir: config.staticDir,
+  checkDb: () => pool.query('SELECT 1'),
+});
 
 // Writes the "auction closed" log entry soon after an auction ends, even if nobody opens it.
-const closeTimer = setInterval(() => {
+let closing = false;
+const closeTimer = setInterval(async () => {
+  if (closing) return;
+  closing = true;
   try {
-    service.closeFinishedAuctions();
+    await service.closeFinishedAuctions();
   } catch (err) {
     console.error('Close check failed:', err.message);
+  } finally {
+    closing = false;
   }
 }, config.closeCheckMs);
 
 const server = app.listen(config.port, () => {
-  console.log(`API running on http://localhost:${config.port} (database: ${config.dbPath})`);
+  console.log(`API running on http://localhost:${config.port}`);
 });
 
 function shutdown() {
   clearInterval(closeTimer);
-  server.close(() => {
-    db.close();
+  server.close(async () => {
+    await pool.end();
     process.exit(0);
   });
 }

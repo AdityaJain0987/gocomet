@@ -11,7 +11,7 @@ function parseId(value) {
   return id;
 }
 
-export function createApp(service, { clock = () => Date.now(), staticDir = null } = {}) {
+export function createApp(service, { clock = () => Date.now(), staticDir = null, checkDb = async () => {} } = {}) {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
 
@@ -20,27 +20,30 @@ export function createApp(service, { clock = () => Date.now(), staticDir = null 
 
   const api = express.Router();
 
-  api.get('/health', (req, res) => send(res, 200, { ok: true }));
+  api.get('/health', async (req, res) => {
+    await checkDb();
+    send(res, 200, { ok: true });
+  });
 
-  api.get('/dashboard', (req, res) => send(res, 200, service.getDashboard()));
+  api.get('/dashboard', async (req, res) => send(res, 200, await service.getDashboard()));
 
-  api.get('/suppliers', (req, res) => send(res, 200, { suppliers: service.listSuppliers() }));
+  api.get('/suppliers', async (req, res) => send(res, 200, { suppliers: await service.listSuppliers() }));
 
-  api.post('/suppliers', (req, res) => send(res, 201, { supplier: service.createSupplier(req.body) }));
+  api.post('/suppliers', async (req, res) => send(res, 201, { supplier: await service.createSupplier(req.body) }));
 
-  api.get('/rfqs', (req, res) => {
+  api.get('/rfqs', async (req, res) => {
     const { status, search, type } = req.query;
     if (status && !STATUSES.includes(status)) throw new AppError(400, 'BAD_FILTER', 'Unknown status filter');
     if (type && !['british', 'standard', 'all'].includes(type)) throw new AppError(400, 'BAD_FILTER', 'Unknown type filter');
-    send(res, 200, { rfqs: service.listRfqs({ status, search: search?.trim() || undefined, type }) });
+    send(res, 200, { rfqs: await service.listRfqs({ status, search: search?.trim() || undefined, type }) });
   });
 
-  api.post('/rfqs', (req, res) => send(res, 201, { rfq: service.createRfq(req.body) }));
+  api.post('/rfqs', async (req, res) => send(res, 201, { rfq: await service.createRfq(req.body) }));
 
-  api.get('/rfqs/:id', (req, res) => send(res, 200, service.getRfqDetails(parseId(req.params.id))));
+  api.get('/rfqs/:id', async (req, res) => send(res, 200, await service.getRfqDetails(parseId(req.params.id))));
 
-  api.post('/rfqs/:id/bids', (req, res) => {
-    const result = service.submitBid(parseId(req.params.id), req.body);
+  api.post('/rfqs/:id/bids', async (req, res) => {
+    const result = await service.submitBid(parseId(req.params.id), req.body);
     send(res, result.duplicate ? 200 : 201, result);
   });
 
@@ -61,6 +64,13 @@ export function createApp(service, { clock = () => Date.now(), staticDir = null 
     }
     if (err.type === 'entity.parse.failed') {
       return send(res, 400, { error: { code: 'BAD_JSON', message: 'Request body is not valid JSON' } });
+    }
+    // PostgreSQL error codes that can reach here in a race or with bad data.
+    if (err.code === '23505') {
+      return send(res, 409, { error: { code: 'DUPLICATE', message: 'This value is already used. Please try again.' } });
+    }
+    if (err.code === '40P01' || err.code === '40001') {
+      return send(res, 503, { error: { code: 'RETRY', message: 'The server was busy with another bid. Please try again.' } });
     }
     console.error(err);
     send(res, 500, { error: { code: 'SERVER_ERROR', message: 'Something went wrong on the server' } });
