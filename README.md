@@ -1,4 +1,4 @@
-# Comet RFQ: British Auction for freight RFQs
+# GoComet: British Auction for freight RFQs
 
 A small RFQ (Request for Quotation) system for freight shipments where suppliers compete in a **British auction**.
 Suppliers keep lowering their price. If a bid lands near the end and meets the RFQ's trigger, the close time moves forward.

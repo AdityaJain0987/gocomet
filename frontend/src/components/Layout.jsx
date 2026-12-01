@@ -7,7 +7,8 @@ export default function Layout() {
         <div className="topbar-inner">
           <Link to="/" className="brand">
             <span className="brand-mark" aria-hidden="true" />
-            Comet RFQ
+            GoComet
+            <span className="brand-sub">RFQ Auctions</span>
           </Link>
           <nav className="nav">
             <NavLink to="/" end>Dashboard</NavLink>

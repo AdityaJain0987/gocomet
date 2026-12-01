@@ -36,7 +36,7 @@ export default function RankingTable({ ranking, currency, now, highlightSupplier
               <td className="num">{money(r.destinationCharges, currency)}</td>
               <td className="num">
                 <span className="strong">{money(r.totalAmount, currency)}</span>
-                <div className="sub">{r.rank === 1 ? 'lowest' : `+${money(r.totalAmount - l1Total, currency)} vs L1`}</div>
+                <div className="sub nowrap">{r.rank === 1 ? 'lowest' : `+${money(r.totalAmount - l1Total, currency)}`}</div>
               </td>
               <td className="num">{r.transitDays} d</td>
               <td className="nowrap">{shortDate(r.quoteValidUntil)}</td>
